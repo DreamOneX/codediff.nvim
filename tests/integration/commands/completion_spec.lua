@@ -98,7 +98,7 @@ describe("Command Completion", function()
     vim.api.nvim_buf_delete(buf, { force = true })
   end)
 
-  describe(":CodeDiff file completion", function()
+  describe("Context-aware completion", function()
     local prev_cwd
 
     before_each(function()
@@ -116,11 +116,62 @@ describe("Command Completion", function()
       assert.is_true(vim.tbl_contains(commands.complete("a.", "CodeDiff disk a."), "a.txt"))
     end)
 
-    it("Completes both files and revisions for argument 1", function()
+    it("offers only subcommands and options at the empty root prompt", function()
+      assert.same({
+        "pr", "buffer", "disk", "file", "dir", "history", "merge", "install",
+        "--inline", "--side-by-side", "--exit-on-close", "--repo", "-C", "--staged", "--cached",
+      }, commands.complete("", "CodeDiff "))
+      local used = commands.complete("", "CodeDiff --inline ")
+      assert.is_true(vim.tbl_contains(used, "history"))
+      assert.is_false(vim.tbl_contains(used, "--inline"))
+      assert.is_false(vim.tbl_contains(used, "HEAD"))
+    end)
+
+    it("offers history options until a revision prefix is typed", function()
+      local empty = commands.complete("", "CodeDiff history ")
+      assert.is_true(vim.tbl_contains(empty, "--reverse"))
+      assert.is_true(vim.tbl_contains(empty, "--base"))
+      assert.is_false(vim.tbl_contains(empty, "HEAD"))
+      assert.is_true(vim.tbl_contains(commands.complete("HE", "CodeDiff history HE"), "HEAD"))
+      assert.is_true(vim.tbl_contains(commands.complete("", "CodeDiff -- "), "a.txt"))
+    end)
+
+    it("filters branch candidates by their typed prefix", function()
+      local candidates = commands.complete("review/", "CodeDiff review/")
+      for _, revision in ipairs({ "review/left", "review/right" }) do
+        assert.is_true(vim.tbl_contains(candidates, revision))
+        assert.is_true(vim.tbl_contains(candidates, revision .. "..."))
+      end
+      for _, candidate in ipairs(candidates) do
+        assert.equals("review/", candidate:sub(1, 7))
+      end
+      assert.is_true(vim.tbl_contains(commands.complete("main...", "CodeDiff main..."), "main...review/left"))
+    end)
+
+    it("provides descriptions on Neovim 0.13 and plain words on older versions", function()
+      local original_has = vim.fn.has
+      local supported = original_has("nvim-0.13") == 1
+      local candidates = commands.complete("", "CodeDiff ", true)
+      for _, candidate in ipairs(candidates) do
+        if supported then
+          assert.is_string(candidate.word)
+          assert.is_string(candidate.menu)
+        else
+          assert.is_string(candidate)
+        end
+      end
+      vim.fn.has = function() return 0 end
+      local ok, plain = pcall(commands.complete, "", "CodeDiff ", true)
+      vim.fn.has = original_has
+      assert.is_true(ok, plain)
+      assert.same(commands.complete("", "CodeDiff "), plain)
+    end)
+
+    it("completes files at an empty first operand and revisions by prefix", function()
       local all = commands.complete("", "CodeDiff file ")
       assert.is_true(vim.tbl_contains(all, "a.txt"))
-      assert.is_true(vim.tbl_contains(all, "HEAD"))
-      assert.is_true(vim.tbl_contains(all, "main"))
+      assert.is_false(vim.tbl_contains(all, "HEAD"))
+      assert.is_false(vim.tbl_contains(all, "main"))
 
       local file_lead = commands.complete("a.", "CodeDiff file a.")
       assert.is_true(vim.tbl_contains(file_lead, "a.txt"))
@@ -129,10 +180,10 @@ describe("Command Completion", function()
       assert.is_true(vim.tbl_contains(rev_lead, "HEAD"))
     end)
 
-    it("Completes both files and revisions for argument 2", function()
+    it("completes files at an empty second operand and revisions by prefix", function()
       local all = commands.complete("", "CodeDiff file a.txt ")
       assert.is_true(vim.tbl_contains(all, "b.txt"))
-      assert.is_true(vim.tbl_contains(all, "HEAD"))
+      assert.is_false(vim.tbl_contains(all, "HEAD"))
 
       local rev_lead = commands.complete("HE", "CodeDiff file main HE")
       assert.is_true(vim.tbl_contains(rev_lead, "HEAD"))

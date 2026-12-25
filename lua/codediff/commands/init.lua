@@ -44,6 +44,9 @@ end
 -- Completor: git refs, plus their `ref...` merge-base variants.
 local function complete_revisions(ctx)
   local lead = ctx.arg_lead or ""
+  if lead == "" then
+    return {}
+  end
   local base = lead:match("^(.+)%.%.%.$")
   local out = {}
   for _, r in ipairs(rev_candidates()) do
@@ -110,20 +113,20 @@ local function build_app()
     .Command
     .new("CodeDiff")
     :about("Live code review workspace for Neovim")
-    :arg(Arg.flag("inline"):long("--inline"):global(true))
-    :arg(Arg.flag("side_by_side"):long("--side-by-side"):global(true))
-    :arg(Arg.flag("exit_on_close"):long("--exit-on-close"):global(true))
+    :arg(Arg.flag("inline"):long("--inline"):global(true):help("Show an inline diff"))
+    :arg(Arg.flag("side_by_side"):long("--side-by-side"):global(true):help("Show a side-by-side diff"))
+    :arg(Arg.flag("exit_on_close"):long("--exit-on-close"):global(true):help("Exit Neovim when the diff closes"))
     -- --repo/-C <path>: operate on the repo containing <path> (root or any subdir)
     -- instead of the current buffer/cwd. Applies to explorer and history modes.
     :arg(
-      Arg.new("repo"):long("--repo"):short("-C"):global(true):completor(complete_dirs)
+      Arg.new("repo"):long("--repo"):short("-C"):global(true):completor(complete_dirs):help("Use the repository containing this path")
     )
     -- --staged / --cached: show only the diff between the index and [rev1]
     -- (defaulting to HEAD). Mirrors :DiffviewOpen --staged (#352).
     :arg(
-      Arg.flag("staged"):long("--staged")
+      Arg.flag("staged"):long("--staged"):help("Compare the index with a revision")
     )
-    :arg(Arg.flag("cached"):long("--cached"))
+    :arg(Arg.flag("cached"):long("--cached"):help("Alias for --staged"))
     -- Default action: explorer for the working tree, a revision, or two revisions.
     :arg(Arg.new("rev1"):completor(complete_revisions))
     :arg(Arg.new("rev2"):completor(complete_revisions))
@@ -174,8 +177,8 @@ local function build_app()
     .new("pr")
     :about("Review a pull request without checking it out")
     :arg(Arg.new("number"))
-    :arg(Arg.new("remote"):long("--remote"):global(true))
-    :arg(Arg.new("base"):long("--base"):completor(complete_revisions))
+    :arg(Arg.new("remote"):long("--remote"):global(true):help("Use this Git remote"))
+    :arg(Arg.new("base"):long("--base"):completor(complete_revisions):help("Use this base branch"))
     :trailing(Arg.new("pathspec"):completor(complete_files))
     :handler(function(m)
       local raw_number = m:get_one("number")
@@ -192,7 +195,9 @@ local function build_app()
     end)
 
   pr_command:subcommand(
-    ap.Command.new("clean"):about("Delete cached pull request refs"):arg(Arg.new("number")):arg(Arg.flag("all"):long("--all"):conflicts_with("number")):handler(function(m)
+    ap.Command.new("clean"):about("Delete cached pull request refs"):arg(Arg.new("number")):arg(
+      Arg.flag("all"):long("--all"):conflicts_with("number"):help("Delete all cached pull request refs")
+    ):handler(function(m)
       local raw_number = m:get_one("number")
       if m:get_flag("all") then
         handlers.pull_request.clean_all({ remote = m:get_one("remote") }, parse.to_global_opts(m))
@@ -227,7 +232,9 @@ local function build_app()
       end)
   )
 
-  app:subcommand(ap.Command.new("file"):arg(Arg.new("a"):completor(complete_files_or_revisions)):arg(Arg.new("b"):completor(complete_files_or_revisions)):handler(function(m)
+  app:subcommand(ap.Command.new("file"):about("Compare files or Git revisions"):arg(Arg.new("a"):completor(complete_files_or_revisions)):arg(
+    Arg.new("b"):completor(complete_files_or_revisions)
+  ):handler(function(m)
     local go = parse.to_global_opts(m)
     local a, b = m:get_one("a"), m:get_one("b")
     if a and b then
@@ -248,7 +255,9 @@ local function build_app()
     end
   end))
 
-  app:subcommand(ap.Command.new("dir"):arg(Arg.new("d1"):completor(complete_files)):arg(Arg.new("d2"):completor(complete_files)):handler(function(m)
+  app:subcommand(ap.Command.new("dir"):about("Compare two directories"):arg(Arg.new("d1"):completor(complete_files)):arg(
+    Arg.new("d2"):completor(complete_files)
+  ):handler(function(m)
     local d1, d2 = m:get_one("d1"), m:get_one("d2")
     if d1 and d2 then
       handlers.dir_diff.run(d1, d2, parse.to_global_opts(m))
@@ -260,10 +269,11 @@ local function build_app()
   app:subcommand(
     ap.Command
       .new("history")
+      :about("Show file or repository history")
       :arg(Arg.new("arg1"):completor(complete_revisions))
       :arg(Arg.new("arg2"):completor(complete_files))
-      :arg(Arg.flag("reverse"):long("--reverse"):short("-r"))
-      :arg(Arg.new("base"):long("--base"):short("-b"):completor(complete_revisions))
+      :arg(Arg.flag("reverse"):long("--reverse"):short("-r"):help("Show oldest commits first"))
+      :arg(Arg.new("base"):long("--base"):short("-b"):completor(complete_revisions):help("Compare against this base revision"))
       :handler(function(m)
         local go = parse.to_global_opts(m)
         local flags = { reverse = m:get_flag("reverse"), base = m:get_one("base") }
@@ -294,7 +304,7 @@ local function build_app()
       end)
   )
 
-  app:subcommand(ap.Command.new("merge"):arg(Arg.new("file"):completor(complete_files)):handler(function(m)
+  app:subcommand(ap.Command.new("merge"):about("Resolve conflicts in a file"):arg(Arg.new("file"):completor(complete_files)):handler(function(m)
     local file = m:get_one("file")
     if not file then
       vim.notify("Usage: :CodeDiff merge <filename>", vim.log.levels.ERROR)
@@ -303,7 +313,7 @@ local function build_app()
     M.vscode_merge({ fargs = { file } }, parse.to_global_opts(m))
   end))
 
-  app:subcommand(ap.Command.new("install"):handler(function(m)
+  app:subcommand(ap.Command.new("install"):about("Install the native diff library"):handler(function(m)
     local force = m:bang()
     local installer = require("codediff.core.installer.libvscode_diff")
     if force then
@@ -342,8 +352,10 @@ end
 -- Completion entry point shared by :CodeDiff and :VscodeDiff.
 
 -- Completion entry point shared by :CodeDiff and :VscodeDiff.
-function M.complete(arg_lead, cmd_line)
-  return ap.complete.complete(get_app(), completion_prior(cmd_line, arg_lead), arg_lead)
+function M.complete(arg_lead, cmd_line, descriptions)
+  -- Neovim 0.13 can display menu text on command completion items.
+  descriptions = descriptions and vim.fn.has("nvim-0.13") == 1
+  return ap.complete.complete(get_app(), completion_prior(cmd_line, arg_lead), arg_lead, descriptions)
 end
 
 function M.vscode_diff(opts)

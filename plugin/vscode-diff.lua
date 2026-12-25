@@ -15,7 +15,7 @@ end, {
   nargs = "*",
   bang = true,
   complete = function(arg_lead, cmd_line)
-    return require("codediff.commands").complete(arg_lead, cmd_line)
+    return require("codediff.commands").complete(arg_lead, cmd_line, true)
   end,
   desc = "VSCode-style diff view (legacy alias for :CodeDiff)",
 })

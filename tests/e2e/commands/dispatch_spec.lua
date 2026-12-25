@@ -574,7 +574,26 @@ describe("Command E2E (real dispatch + render)", function()
 
   -- ── Completion ────────────────────────────────────────────────────────────
 
-  it("completion offers subcommands and git refs", function()
+  it("Tab inserts the subcommand without its description", function()
+    local completed, menu
+    local original_wildmode = vim.o.wildmode
+    vim.o.wildmode = "full"
+    vim.keymap.set("c", "<F12>", function()
+      completed, menu = vim.fn.getcmdline(), vim.fn.wildmenumode()
+      return ""
+    end, { expr = true })
+    local ok, err = pcall(function()
+      local keys = vim.api.nvim_replace_termcodes(":CodeDiff <Tab><F12><Esc>", true, false, true)
+      vim.api.nvim_feedkeys(keys, "mtx", false)
+      assert.equals("CodeDiff pr", completed)
+      assert.equals(1, menu)
+    end)
+    vim.keymap.del("c", "<F12>")
+    vim.o.wildmode = original_wildmode
+    assert.is_true(ok, err)
+  end)
+
+  it("completion offers subcommands and options before prefixed git refs", function()
     vim.cmd("lcd " .. repo.dir)
     local function complete(line)
       return vim.fn.getcompletion(line, "cmdline")
@@ -583,7 +602,9 @@ describe("Command E2E (real dispatch + render)", function()
     for _, name in ipairs({ "file", "dir", "history", "pr", "merge", "install" }) do
       assert.is_true(vim.tbl_contains(cands, name), "offers subcommand " .. name)
     end
-    assert.is_true(vim.tbl_contains(cands, "HEAD"), "offers HEAD ref")
+    assert.is_false(vim.tbl_contains(cands, "HEAD"), "defers refs until a prefix is typed")
+    assert.is_true(vim.tbl_contains(cands, "--inline"), "offers options at the empty prompt")
+    assert.is_true(vim.tbl_contains(complete("CodeDiff HE"), "HEAD"), "offers a matching HEAD ref")
     assert.is_true(vim.tbl_contains(complete("CodeDiff --r"), "--repo"), "offers --repo flag")
     assert.is_true(vim.tbl_contains(complete("CodeDiff pr "), "clean"), "offers PR cleanup")
     assert.is_true(vim.tbl_contains(complete("CodeDiff pr 12 --r"), "--remote"), "offers PR remote flag")

@@ -160,16 +160,20 @@ local function positional_at(command, index)
   return nil
 end
 
-function M.complete(command, prior, arg_lead)
+function M.complete(command, prior, arg_lead, descriptions)
   prior = prior or {}
   arg_lead = arg_lead or ""
   local ctx = resolve_context(command, prior)
   local cmd = ctx.command
 
   local out = {}
-  local function add(cand)
+  local function add(cand, description)
     if cand:find(arg_lead, 1, true) == 1 then
-      table.insert(out, cand)
+      if descriptions and description then
+        table.insert(out, { word = cand, menu = description })
+      else
+        table.insert(out, cand)
+      end
     end
   end
 
@@ -192,24 +196,26 @@ function M.complete(command, prior, arg_lead)
     return out
   end
 
+  -- Positional context: offer subcommands at the first slot, plus the current
+  -- positional's dynamic candidates.
+  if arg_lead:sub(1, 1) ~= "-" and ctx.positional_count == 0 then
+    for _, name in ipairs(cmd._subcommand_order) do
+      add(name, cmd._subcommands[name]._about)
+    end
+  end
+
   -- Completing a flag name.
-  if arg_lead:sub(1, 1) == "-" then
+  if arg_lead == "" or arg_lead:sub(1, 1) == "-" then
     local by_name, order = index_flags(cmd, ctx.inherited)
     for _, key in ipairs(order) do
       local arg = by_name[key]
       local repeatable = arg._action == action.APPEND or arg._action == action.COUNT
       if repeatable or not ctx.used[arg.id] then
-        add(key)
+        add(key, arg._help)
       end
     end
-    return out
-  end
-
-  -- Positional context: offer subcommands at the first slot, plus the current
-  -- positional's dynamic candidates.
-  if ctx.positional_count == 0 and #cmd._subcommand_order > 0 then
-    for _, name in ipairs(cmd._subcommand_order) do
-      add(name)
+    if arg_lead ~= "" then
+      return out
     end
   end
   local parg = positional_at(cmd, ctx.positional_count + 1)

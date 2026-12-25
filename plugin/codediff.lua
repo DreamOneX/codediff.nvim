@@ -30,7 +30,7 @@ end, {
   bang = true,
   range = true,
   complete = function(arg_lead, cmd_line)
-    return require("codediff.commands").complete(arg_lead, cmd_line)
+    return require("codediff.commands").complete(arg_lead, cmd_line, true)
   end,
   desc = "Live code review workspace for Neovim",
 })
